@@ -67,6 +67,7 @@ pub struct Store {
     log_id: u64,
     next: u64,                    // the next free file number
     shelves: Vec<Vec<Rc<Table>>>, // on shelf 0 the newest is first
+    views: Vec<u64>,              // the old views that somebody still uses
     steps: u32,
     pub count: Count,
 }
@@ -111,6 +112,7 @@ impl Store {
             log_id: list.log,
             next: list.next,
             shelves,
+            views: vec![],
             steps: 0,
             count: Count::default(),
         })
@@ -149,20 +151,71 @@ impl Store {
     }
 
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        if let Some(line) = self.page.get(key) {
+        self.get_at(key, u64::MAX)
+    }
+
+    /// What was true right after line `view` had been written?
+    pub fn get_at(&self, key: &[u8], view: u64) -> Result<Option<Vec<u8>>> {
+        if let Some(line) = self.page.get(key, view) {
             return Ok(line.value);
         }
         for shelf in &self.shelves {
             for file in shelf {
                 if file.first.as_slice() <= key
                     && key <= file.last.as_slice()
-                    && let Some(line) = file.get(key)?
+                    && let Some(line) = file.get(key, view)?
                 {
                     return Ok(line.value);
                 }
             }
         }
         Ok(None)
+    }
+
+    /// From now on, this moment can be asked for.
+    pub fn view(&mut self) -> u64 {
+        self.views.push(self.last);
+        self.last
+    }
+
+    /// Nobody needs this view any more.
+    pub fn close_view(&mut self, view: u64) {
+        if let Some(i) = self.views.iter().position(|&v| v == view) {
+            self.views.swap_remove(i);
+        }
+    }
+
+    /// Everything from `key` on, in order, as it was at `view`.
+    pub fn range<'a>(
+        &'a self,
+        key: &'a [u8],
+        view: u64,
+    ) -> impl Iterator<Item = Result<(Vec<u8>, Vec<u8>)>> + 'a {
+        let mut rows: Vec<Lines> = vec![];
+        rows.push(Box::new(self.page.lines_from(key).cloned().map(Ok)));
+        for file in &self.shelves[0] {
+            rows.push(Box::new(file.lines(key)));
+        }
+        for shelf in &self.shelves[1..] {
+            rows.push(Box::new(
+                shelf
+                    .iter()
+                    .filter(|f| f.last.as_slice() >= key)
+                    .flat_map(|f| f.lines(key)),
+            ));
+        }
+        let mut done = None; // the key that has been answered
+        Merge::new(rows).filter_map(move |line| {
+            let line = match line {
+                Ok(line) => line,
+                Err(e) => return Some(Err(e)),
+            };
+            if line.number > view || done.as_ref() == Some(&line.key) {
+                return None;
+            }
+            done = Some(line.key.clone());
+            Some(Ok((line.key, line.value?)))
+        })
     }
 
     /// The page in memory, for looking at.
@@ -299,7 +352,7 @@ impl Store {
         for line in Merge::new(rows) {
             let line = line?;
             let same = above.as_ref().is_some_and(|a| a.key == line.key);
-            if same {
+            if same && !self.needed(above.as_ref(), &line) {
                 continue; // we have had a newer line about this
             }
             above = Some(line.clone());
@@ -326,12 +379,21 @@ impl Store {
         Ok(new)
     }
 
+    /// Does somebody still need `line`, although `above` is newer?
+    fn needed(&self, above: Option<&Line>, line: &Line) -> bool {
+        let newer = above.map_or(u64::MAX, |a| a.number);
+        self.views.iter().any(|&v| line.number <= v && v < newer)
+    }
+
     /// May this "gone" be thrown away, when it arrives on shelf `n`?
-    /// Only if no shelf below can have something older about the key.
+    /// Only if no shelf below can have something older about the key,
+    /// and if no view looks at a time before it.
     fn may_go(&self, n: usize, line: &Line) -> bool {
         let below = self.shelves[n + 1..].iter().flatten();
         let mut below = below.filter(|f| f.first <= line.key);
-        self.options.careless || !below.any(|f| line.key <= f.last)
+        self.options.careless
+            || !below.any(|f| line.key <= f.last)
+                && !self.views.iter().any(|&v| v < line.number)
     }
 }
 

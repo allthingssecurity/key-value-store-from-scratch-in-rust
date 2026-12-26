@@ -331,6 +331,60 @@ pub fn candles(dir: &Path, careless: bool) -> Result<()> {
     Ok(())
 }
 
+/// Chapter 9: counts the goods while the shop is open.
+pub fn stocktaking(dir: &Path) -> Result<()> {
+    let mut store = Store::open(&empty(dir)?, small())?;
+    let mut dice = Dice::new(9);
+    // a hundred things, ten of each: a thousand in all
+    for i in 0..100 {
+        store.put(&item(i), b"10")?;
+    }
+    let count = |store: &Store, key: &[u8], view| -> Result<u64> {
+        Ok(store.get_at(key, view)?.map_or(0, |v| number(&v)))
+    };
+    let view = store.view();
+    let (mut careless, mut careful) = (0, 0);
+    for i in 0..100 {
+        careless += count(&store, &item(i), u64::MAX)?;
+        careful += count(&store, &item(i), view)?;
+        // meanwhile, somebody moves things from one box to another
+        for _ in 0..50 {
+            let (a, b) = (item(dice.below(100)), item(dice.below(100)));
+            let n = count(&store, &a, u64::MAX)?;
+            if n > 0 && a != b {
+                let m = count(&store, &b, u64::MAX)?;
+                let row = |k, n: u64| (k, Some(n.to_string().into_bytes()));
+                store.write(vec![row(a, n - 1), row(b, m + 1)])?;
+            }
+        }
+    }
+    println!("counted while things moved: {careless}");
+    println!("counted at view {view}:       {careful}");
+    let lines: usize = lines_in(&store)?;
+    store.close_view(view);
+    println!("lines in the files with the view: {lines}");
+    for _ in 0..2_000 {
+        store.put(&item(dice.below(100)), b"10")?;
+    }
+    println!("and some time after closing it:   {}", lines_in(&store)?);
+    Ok(())
+}
+
+fn lines_in(store: &Store) -> Result<usize> {
+    let mut n = 0;
+    for file in store.shelves().iter().flatten() {
+        for line in file.lines(b"") {
+            line?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+fn number(bytes: &[u8]) -> u64 {
+    crate::shop::text(bytes).parse().unwrap_or(0)
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {

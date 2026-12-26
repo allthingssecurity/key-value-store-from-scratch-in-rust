@@ -110,13 +110,22 @@ impl Table {
             .partition_point(|place| place.last.as_slice() < key)
     }
 
-    /// The line about `key`, if this file has one.
-    pub fn get(&self, key: &[u8]) -> Result<Option<Line>> {
-        let i = self.block_for(key);
-        if i == self.index.len() || !self.filter.perhaps(key) {
+    /// The newest line about `key` whose number is not above `view`.
+    pub fn get(&self, key: &[u8], view: u64) -> Result<Option<Line>> {
+        if !self.filter.perhaps(key) {
             return Ok(None);
         }
-        Ok(self.block(i)?.into_iter().find(|line| line.key == key))
+        for i in self.block_for(key)..self.index.len() {
+            for line in self.block(i)? {
+                if line.key.as_slice() > key {
+                    return Ok(None);
+                }
+                if line.key == key && line.number <= view {
+                    return Ok(Some(line));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// All lines from `key` on, block after block.

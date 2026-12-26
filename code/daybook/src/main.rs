@@ -42,6 +42,7 @@ fn run(words: &[&str]) -> Result<()> {
         ["ways", dir] => try_out::ways(Path::new(dir)),
         ["candles", dir] => try_out::candles(Path::new(dir), false),
         ["candles", dir, "careless"] => try_out::candles(Path::new(dir), true),
+        ["stocktaking", dir] => try_out::stocktaking(Path::new(dir)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())

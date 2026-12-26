@@ -37,8 +37,26 @@ pub fn open_shop(dir: &Path) -> Result<()> {
                     }
                 }
             }
+            ["view"] => println!("view {}", store.view()),
+            ["at", view, key] => {
+                let view = view.parse().unwrap_or(0);
+                match store.get_at(key.as_bytes(), view)? {
+                    Some(value) => println!("{}", text(&value)),
+                    None => println!("there is none"),
+                }
+            }
+            ["range", from, to] => {
+                for pair in store.range(from.as_bytes(), u64::MAX) {
+                    let (key, value) = pair?;
+                    if text(&key).as_str() > to {
+                        break;
+                    }
+                    println!("{} {}", text(&key), text(&value));
+                }
+            }
             _ => {
-                println!("put KEY VALUE, gone KEY, get KEY, page, away, files")
+                println!("put KEY VALUE, gone KEY, get KEY, page, away, files");
+                println!("view, at VIEW KEY, range FROM TO");
             }
         }
     }
