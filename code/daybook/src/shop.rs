@@ -28,9 +28,13 @@ pub fn open_shop(dir: &Path) -> Result<()> {
             ["page"] => show_page(store.page()),
             ["away"] => store.put_away()?,
             ["files"] => {
-                for file in store.files() {
-                    println!("{}", file.path.display());
-                    file.lines()?.iter().for_each(show);
+                for (n, shelf) in store.shelves().iter().enumerate() {
+                    for file in shelf {
+                        println!("shelf {n}: {}", file.path.display());
+                        for line in file.lines(b"") {
+                            show(&line?);
+                        }
+                    }
                 }
             }
             _ => {

@@ -7,9 +7,9 @@ use std::path::Path;
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct List {
     pub log: u64,
-    pub next: u64,       // the next free file number
-    pub last: u64,       // the number of the last line in the sorted files
-    pub files: Vec<u64>, // newest first
+    pub next: u64,                // the next free file number
+    pub last: u64, // the number of the last line in the sorted files
+    pub files: Vec<(usize, u64)>, // shelf and file, newest first
 }
 
 impl List {
@@ -35,7 +35,7 @@ impl List {
                 "log" => list.log = number(1)?,
                 "next" => list.next = number(1)?,
                 "last" => list.last = number(1)?,
-                "file" => list.files.push(number(1)?),
+                "shelf" => list.files.push((number(1)? as usize, number(3)?)),
                 _ => return None,
             }
         }
@@ -47,8 +47,8 @@ impl List {
             "log {}\nnext {}\nlast {}\n",
             self.log, self.next, self.last
         );
-        for id in &self.files {
-            s += &format!("file {id}\n");
+        for (shelf, id) in &self.files {
+            s += &format!("shelf {shelf} file {id}\n");
         }
         let check = sum(s.as_bytes());
         s + &format!("sum {check:08x}\n")

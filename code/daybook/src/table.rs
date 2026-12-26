@@ -119,12 +119,15 @@ impl Table {
         Ok(self.block(i)?.into_iter().find(|line| line.key == key))
     }
 
-    pub fn lines(&self) -> Result<Vec<Line>> {
-        let mut lines = vec![];
-        for i in 0..self.index.len() {
-            lines.append(&mut self.block(i)?);
-        }
-        Ok(lines)
+    /// All lines from `key` on, block after block.
+    pub fn lines(&self, key: &[u8]) -> impl Iterator<Item = Result<Line>> {
+        let (from, key) = (self.block_for(key), key.to_vec());
+        (from..self.index.len())
+            .flat_map(|i| match self.block(i) {
+                Ok(lines) => lines.into_iter().map(Ok).collect(),
+                Err(e) => vec![Err(e)],
+            })
+            .skip_while(move |l| l.as_ref().is_ok_and(|l| l.key < key))
     }
 }
 

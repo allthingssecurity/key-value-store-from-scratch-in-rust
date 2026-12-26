@@ -6,6 +6,7 @@ mod filter;
 mod line;
 mod list;
 mod log;
+mod merge;
 mod page;
 mod shop;
 mod store;
@@ -38,6 +39,7 @@ fn run(words: &[&str]) -> Result<()> {
             try_out::spoil(Path::new(file), number(place) as usize)
         }
         ["missing", dir] => try_out::missing(Path::new(dir)),
+        ["ways", dir] => try_out::ways(Path::new(dir)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())

@@ -133,10 +133,13 @@ pub fn fill(dir: &Path, lines: u64) -> Result<()> {
     Ok(())
 }
 
-fn show_files(store: &Store) {
+pub fn show_files(store: &Store) {
     println!("on the page: {} lines", store.page().lines().count());
-    for file in store.files() {
-        println!("{:06}.sorted  {:>8} bytes", file.id, file.size);
+    for (n, shelf) in store.shelves().iter().enumerate() {
+        let size: u64 = shelf.iter().map(|file| file.size).sum();
+        if size > 0 {
+            println!("shelf {n}: {:>3} files, {size:>9} bytes", shelf.len());
+        }
     }
 }
 
@@ -159,6 +162,9 @@ fn small() -> Options {
     Options {
         wait: false,
         page_size: 2_000,
+        block_size: 256,
+        shelf_size: 8_000,
+        file_size: 2_000,
         ..Options::default()
     }
 }
@@ -221,13 +227,17 @@ pub fn missing(dir: &Path) -> Result<()> {
             boxes_per_key,
             ..Options::default()
         };
+        let o = Options {
+            top_files: usize::MAX,
+            ..o
+        };
         let mut store = Store::open(&empty(dir)?, o)?;
         let mut dice = Dice::new(6);
         for i in 0..50_000 {
             store.put(&item(dice.below(50_000)), &value(i))?;
         }
         store.put_away()?;
-        let size: u64 = store.files().iter().map(|f| f.size).sum();
+        let size: u64 = store.shelves()[0].iter().map(|f| f.size).sum();
         plain = if boxes_per_key == 0 { size } else { plain };
         READS.store(0, Relaxed);
         for _ in 0..10_000 {
@@ -236,6 +246,51 @@ pub fn missing(dir: &Path) -> Result<()> {
         }
         let reads = READS.load(Relaxed);
         println!("{boxes_per_key:>11}  {reads:>11}  {:>21}", size - plain);
+    }
+    Ok(())
+}
+
+/// Chapter 7: three ways to deal with many files.
+pub fn ways(dir: &Path) -> Result<()> {
+    let usual = Options {
+        wait: false,
+        page_size: 1 << 16,
+        shelf_size: 1 << 20,
+        ..Options::default()
+    };
+    let never = Options {
+        top_files: usize::MAX,
+        ..usual.clone()
+    };
+    let one = Options {
+        shelf_size: u64::MAX,
+        ..usual.clone()
+    };
+    println!("               written  files  blocks a question  on disk");
+    for (name, o) in [
+        ("never merge", never),
+        ("one long shelf", one),
+        ("shelves", usual),
+    ] {
+        let mut store = Store::open(&empty(dir)?, o)?;
+        let (mut dice, lines) = (Dice::new(7), 100_000);
+        for i in 0..lines {
+            store.put(&item(dice.below(lines / 2)), &value(i))?;
+        }
+        let c = store.count;
+        let written = (c.log + c.files + c.merged) as f64 / c.given as f64;
+        READS.store(0, Relaxed);
+        for _ in 0..10_000 {
+            store.get(&item(dice.below(lines / 2)))?;
+        }
+        let reads = READS.load(Relaxed) as f64 / 10_000.0;
+        let files = store.shelves().iter().flatten();
+        let size: u64 = files.clone().map(|f| f.size).sum();
+        println!(
+            "{name:<14} {written:>7.1}  {:>5}  {reads:>17.2}  {:>4} MB",
+            files.count(),
+            size / 1_000_000
+        );
     }
     Ok(())
 }

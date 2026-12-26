@@ -2,11 +2,13 @@
 use crate::line::Line;
 use crate::list::List;
 use crate::log::Log;
+use crate::merge::{Lines, Merge};
 use crate::page::Page;
 use crate::table::{Table, Writer};
 use std::fs::{self, File};
 use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct Options {
@@ -20,6 +22,12 @@ pub struct Options {
     pub block_size: usize,
     /// The size of the filter.
     pub boxes_per_key: usize,
+    /// So many files on the top shelf are merged.
+    pub top_files: usize,
+    /// So many bytes fit on shelf 1; each shelf below holds ten times more.
+    pub shelf_size: u64,
+    /// Merged files are cut at this size.
+    pub file_size: u64,
 }
 
 impl Default for Options {
@@ -30,6 +38,9 @@ impl Default for Options {
             power_off_at: None,
             block_size: 4096,
             boxes_per_key: 10,
+            top_files: 4,
+            shelf_size: 4 << 20,
+            file_size: 1 << 20,
         }
     }
 }
@@ -40,6 +51,7 @@ pub struct Count {
     pub given: u64,
     pub log: u64,
     pub files: u64,
+    pub merged: u64,
 }
 
 pub struct Store {
@@ -50,11 +62,13 @@ pub struct Store {
     dir: PathBuf,
     _lock: File, // as long as we have it, nobody else can open the shop
     log_id: u64,
-    next: u64,         // the next free file number
-    files: Vec<Table>, // newest first
+    next: u64,                    // the next free file number
+    shelves: Vec<Vec<Rc<Table>>>, // on shelf 0 the newest is first
     steps: u32,
     pub count: Count,
 }
+
+const SHELVES: usize = 7;
 
 impl Store {
     pub fn open(dir: &Path, options: Options) -> Result<Store> {
@@ -69,11 +83,12 @@ impl Store {
             ..List::default()
         };
         let list = List::load(dir)?.unwrap_or(empty);
-        let known = |id| id == list.log || list.files.contains(&id);
+        let known =
+            |id| id == list.log || list.files.iter().any(|file| file.1 == id);
         remove_strangers(dir, known)?;
-        let mut files = vec![];
-        for id in &list.files {
-            files.push(Table::open(dir, *id)?);
+        let mut shelves = vec![vec![]; SHELVES];
+        for (shelf, id) in &list.files {
+            shelves[*shelf].push(Rc::new(Table::open(dir, *id)?));
         }
         let (log, lines) = Log::open(&log_path(dir, list.log))?;
         File::open(dir)?.sync_all()?;
@@ -92,7 +107,7 @@ impl Store {
             _lock: lock,
             log_id: list.log,
             next: list.next,
-            files,
+            shelves,
             steps: 0,
             count: Count::default(),
         })
@@ -134,9 +149,14 @@ impl Store {
         if let Some(line) = self.page.get(key) {
             return Ok(line.value);
         }
-        for file in &self.files {
-            if let Some(line) = file.get(key)? {
-                return Ok(line.value);
+        for shelf in &self.shelves {
+            for file in shelf {
+                if file.first.as_slice() <= key
+                    && key <= file.last.as_slice()
+                    && let Some(line) = file.get(key)?
+                {
+                    return Ok(line.value);
+                }
             }
         }
         Ok(None)
@@ -147,9 +167,9 @@ impl Store {
         &self.page
     }
 
-    /// The sorted files, for looking at.
-    pub fn files(&self) -> &[Table] {
-        &self.files
+    /// The shelves, for looking at.
+    pub fn shelves(&self) -> &[Vec<Rc<Table>>] {
+        &self.shelves
     }
 
     /// Between two steps the power may go off, if we have asked for it.
@@ -180,12 +200,12 @@ impl Store {
         self.log_id = id + 1;
         (self.log, _) = Log::open(&log_path(&self.dir, self.log_id))?;
         self.step()?;
-        self.files.insert(0, table);
+        self.shelves[0].insert(0, Rc::new(table));
         self.save_list()?;
         self.step()?;
         fs::remove_file(old)?;
         self.page = Page::default();
-        Ok(())
+        self.tidy()
     }
 
     fn writer(&self, id: u64) -> Result<Writer> {
@@ -194,7 +214,10 @@ impl Store {
     }
 
     fn save_list(&self) -> Result<()> {
-        let files = self.files.iter().map(|file| file.id).collect();
+        let mut files = vec![];
+        for (n, shelf) in self.shelves.iter().enumerate() {
+            files.extend(shelf.iter().map(|file| (n, file.id)));
+        }
         let list = List {
             log: self.log_id,
             next: self.next,
@@ -202,6 +225,98 @@ impl Store {
             files,
         };
         list.save(&self.dir)
+    }
+
+    /// Merges until no shelf is too full.
+    fn tidy(&mut self) -> Result<()> {
+        loop {
+            if self.shelves[0].len() >= self.options.top_files {
+                self.merge(0, self.shelves[0].clone())?;
+                continue;
+            }
+            let Some(n) = self.full_shelf() else {
+                return Ok(());
+            };
+            // the file that has stood there the longest goes down
+            let oldest = self.shelves[n].iter().min_by_key(|f| f.id);
+            let file = oldest.unwrap().clone();
+            self.merge(n, vec![file])?;
+        }
+    }
+
+    /// The first shelf with more bytes on it than it has room for.
+    fn full_shelf(&self) -> Option<usize> {
+        let mut room = self.options.shelf_size;
+        for (n, shelf) in self.shelves.iter().enumerate().skip(1) {
+            let size: u64 = shelf.iter().map(|file| file.size).sum();
+            if size > room && n + 1 < SHELVES {
+                return Some(n);
+            }
+            room = room.saturating_mul(10);
+        }
+        None
+    }
+
+    /// Merges these files of shelf `n` into the shelf below.
+    fn merge(&mut self, n: usize, upper: Vec<Rc<Table>>) -> Result<()> {
+        let first = upper.iter().map(|f| f.first.clone()).min().unwrap();
+        let last = upper.iter().map(|f| f.last.clone()).max().unwrap();
+        // the files below that have something about the same things
+        let (lower, stay): (Vec<_>, Vec<_>) = self.shelves[n + 1]
+            .iter()
+            .cloned()
+            .partition(|f| f.last >= first && f.first <= last);
+
+        let new = self.merged(&upper, &lower)?;
+        self.step()?;
+        let gone = |f: &Rc<Table>| upper.iter().any(|u| u.id == f.id);
+        self.shelves[n].retain(|f| !gone(f));
+        self.shelves[n + 1] = stay;
+        self.shelves[n + 1].extend(new);
+        self.shelves[n + 1].sort_by(|a, b| a.first.cmp(&b.first));
+        self.save_list()?;
+        self.step()?;
+        for file in upper.iter().chain(&lower) {
+            fs::remove_file(&file.path)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the new files. The old ones are still there.
+    fn merged(
+        &mut self,
+        upper: &[Rc<Table>],
+        lower: &[Rc<Table>],
+    ) -> Result<Vec<Rc<Table>>> {
+        let files = upper.iter().chain(lower);
+        let rows = files.map(|f| Box::new(f.lines(b"")) as Lines).collect();
+        let (mut new, mut writer) = (vec![], None::<Writer>);
+        let mut above = None::<Line>; // the line before this one
+        for line in Merge::new(rows) {
+            let line = line?;
+            let same = above.as_ref().is_some_and(|a| a.key == line.key);
+            if same {
+                continue; // we have had a newer line about this
+            }
+            above = Some(line.clone());
+            // a full file is closed, but never between two lines about
+            // the same thing
+            let full = |w: &mut Writer| w.size >= self.options.file_size;
+            if !same && let Some(w) = writer.take_if(full) {
+                new.push(Rc::new(w.finish()?));
+                self.step()?;
+            }
+            if writer.is_none() {
+                writer = Some(self.writer(self.next)?);
+                self.next += 1;
+            }
+            writer.as_mut().unwrap().add(&line)?;
+        }
+        if let Some(w) = writer {
+            new.push(Rc::new(w.finish()?));
+        }
+        self.count.merged += new.iter().map(|f| f.size).sum::<u64>();
+        Ok(new)
     }
 }
 
