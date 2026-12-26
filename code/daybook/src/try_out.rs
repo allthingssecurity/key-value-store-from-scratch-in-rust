@@ -1,9 +1,12 @@
 //! Things to try out: one or two for each chapter.
 use crate::dice::Dice;
 use crate::store::{Options, Store};
+use crate::table::{BYTES, READS};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Result;
 use std::path::Path;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 pub fn item(i: u64) -> Vec<u8> {
@@ -41,7 +44,10 @@ pub fn looks() -> Result<()> {
 /// Chapter 3: what does it cost to wait for the disk?
 pub fn waits(dir: &Path) -> Result<()> {
     for (together, wait) in [(1u64, true), (100, true), (1, false)] {
-        let options = Options { wait };
+        let options = Options {
+            wait,
+            ..Options::default()
+        };
         let mut store = Store::open(&empty(dir)?, options)?;
         let (start, rounds) = (Instant::now(), if wait { 200 } else { 50_000 });
         for r in 0..rounds {
@@ -58,7 +64,10 @@ pub fn waits(dir: &Path) -> Result<()> {
 /// Chapter 3: cuts the log at every place, and opens the shop each time.
 pub fn cuts(dir: &Path) -> Result<()> {
     let dir = empty(dir)?;
-    let options = Options { wait: false };
+    let options = Options {
+        wait: false,
+        ..Options::default()
+    };
     let mut store = Store::open(&dir, options.clone())?;
     for i in 1..=5 {
         // two lines that belong together
@@ -73,7 +82,7 @@ pub fn cuts(dir: &Path) -> Result<()> {
     for len in 0..=log.len() {
         fs::write(&path, &log[..len])?;
         let store = Store::open(&dir, options.clone())?;
-        let get = |key: &str| store.get(key.as_bytes());
+        let get = |key: &str| store.get(key.as_bytes()).unwrap();
         assert_eq!(get("apples"), get("cash"), "half of an entry");
         let n = get("apples").map_or(0, |v| (v[0] - b'0') as usize);
         seen[n] += 1;
@@ -104,6 +113,97 @@ fn empty(dir: &Path) -> Result<std::path::PathBuf> {
     Ok(dir.to_path_buf())
 }
 
+/// A value of a hundred bytes that says which line it comes from.
+fn value(i: u64) -> Vec<u8> {
+    format!("{i:0>100}").into_bytes()
+}
+
+/// Chapter 4: writes many lines about half as many things.
+pub fn fill(dir: &Path, lines: u64) -> Result<()> {
+    let options = Options {
+        wait: false,
+        ..Options::default()
+    };
+    let mut store = Store::open(&empty(dir)?, options)?;
+    let mut dice = Dice::new(4);
+    for i in 0..lines {
+        store.put(&item(dice.below(lines / 2)), &value(i))?;
+    }
+    show_files(&store);
+    Ok(())
+}
+
+fn show_files(store: &Store) {
+    println!("on the page: {} lines", store.page().lines().count());
+    for file in store.files() {
+        println!("{:06}.sorted  {:>8} bytes", file.id, file.size);
+    }
+}
+
+/// Chapter 4: asks one question, and says what it cost.
+pub fn find(dir: &Path, key: &str) -> Result<()> {
+    let store = Store::open(dir, Options::default())?;
+    READS.store(0, Relaxed);
+    BYTES.store(0, Relaxed);
+    match store.get(key.as_bytes())? {
+        Some(value) => println!("found, {} bytes", value.len()),
+        None => println!("there is none"),
+    }
+    println!("went to the disk {} times", READS.load(Relaxed));
+    println!("read {} bytes", BYTES.load(Relaxed));
+    Ok(())
+}
+
+/// Small sizes, so that much happens after few lines.
+fn small() -> Options {
+    Options {
+        wait: false,
+        page_size: 2_000,
+        ..Options::default()
+    }
+}
+
+/// Chapter 4: lets the power go off at each step, one after the other.
+pub fn interrupt(dir: &Path) -> Result<()> {
+    let (mut left_over, mut at) = (0, 0);
+    loop {
+        at += 1;
+        let dir = empty(dir)?;
+        let options = Options {
+            power_off_at: Some(at),
+            ..small()
+        };
+        let mut store = Store::open(&dir, options)?;
+        let (mut dice, mut truth) = (Dice::new(9), BTreeMap::new());
+        let mut off = false;
+        for i in 0..600 {
+            let key = item(dice.below(100));
+            let value = (dice.below(4) > 0).then(|| i.to_string().into_bytes());
+            // the line is in the log before anything else happens
+            truth.insert(key.clone(), value.clone());
+            if store.write(vec![(key, value)]).is_err() {
+                off = true;
+                break;
+            }
+        }
+        drop(store);
+        let before = fs::read_dir(&dir)?.count();
+        let store = Store::open(&dir, small())?;
+        left_over += before - fs::read_dir(&dir)?.count();
+        for i in 0..100 {
+            let wanted = truth.get(&item(i)).cloned().flatten();
+            assert_eq!(store.get(&item(i))?, wanted, "off at step {at}");
+        }
+        if !off {
+            break;
+        }
+    }
+    println!("the power went off at {} different steps", at - 1);
+    println!("every time the shop opened again and all was right");
+    println!("files swept away that no list knew: {left_over}");
+    Ok(())
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {
@@ -114,6 +214,23 @@ fn test_dir(name: &str) -> std::path::PathBuf {
 fn a_cut_log_opens() {
     let dir = test_dir("cuts");
     cuts(&dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn power_off_at_every_step() {
+    let dir = test_dir("interrupt");
+    interrupt(&dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn only_one_at_a_time() {
+    let dir = test_dir("lock");
+    let first = Store::open(&dir, small()).unwrap();
+    assert!(Store::open(&dir, small()).is_err());
+    drop(first);
+    assert!(Store::open(&dir, small()).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
 

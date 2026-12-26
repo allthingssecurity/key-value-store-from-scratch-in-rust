@@ -21,12 +21,21 @@ pub fn open_shop(dir: &Path) -> Result<()> {
                 store.put(key.as_bytes(), value.as_bytes())?
             }
             ["gone", key] => store.delete(key.as_bytes())?,
-            ["get", key] => match store.get(key.as_bytes()) {
+            ["get", key] => match store.get(key.as_bytes())? {
                 Some(value) => println!("{}", text(&value)),
                 None => println!("there is none"),
             },
             ["page"] => show_page(store.page()),
-            _ => println!("put KEY VALUE, gone KEY, get KEY, page"),
+            ["away"] => store.put_away()?,
+            ["files"] => {
+                for file in store.files() {
+                    println!("{}", file.path.display());
+                    file.lines()?.iter().for_each(show);
+                }
+            }
+            _ => {
+                println!("put KEY VALUE, gone KEY, get KEY, page, away, files")
+            }
         }
     }
 }

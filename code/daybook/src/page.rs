@@ -22,4 +22,8 @@ impl Page {
     pub fn lines(&self) -> impl Iterator<Item = &Line> {
         self.lines.values()
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
 }

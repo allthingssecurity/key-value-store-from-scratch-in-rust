@@ -3,11 +3,13 @@
 
 mod dice;
 mod line;
+mod list;
 mod log;
 mod page;
 mod shop;
 mod store;
 mod sum;
+mod table;
 mod try_out;
 
 use std::io::Result;
@@ -28,9 +30,16 @@ fn run(words: &[&str]) -> Result<()> {
         ["looks"] => try_out::looks(),
         ["waits", dir] => try_out::waits(Path::new(dir)),
         ["cuts", dir] => try_out::cuts(Path::new(dir)),
+        ["fill", dir, lines] => try_out::fill(Path::new(dir), number(lines)),
+        ["find", dir, key] => try_out::find(Path::new(dir), key),
+        ["interrupt", dir] => try_out::interrupt(Path::new(dir)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
     }
+}
+
+fn number(word: &str) -> u64 {
+    word.replace(',', "").parse().unwrap_or(0)
 }
