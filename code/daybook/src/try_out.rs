@@ -211,6 +211,35 @@ pub fn spoil(path: &Path, place: usize) -> Result<()> {
     fs::write(path, bytes)
 }
 
+/// Chapter 6: asks for things that were never there.
+pub fn missing(dir: &Path) -> Result<()> {
+    println!("boxes a key  blocks read  bytes for the filters");
+    let mut plain = 0;
+    for boxes_per_key in [0, 5, 10, 15] {
+        let o = Options {
+            wait: false,
+            boxes_per_key,
+            ..Options::default()
+        };
+        let mut store = Store::open(&empty(dir)?, o)?;
+        let mut dice = Dice::new(6);
+        for i in 0..50_000 {
+            store.put(&item(dice.below(50_000)), &value(i))?;
+        }
+        store.put_away()?;
+        let size: u64 = store.files().iter().map(|f| f.size).sum();
+        plain = if boxes_per_key == 0 { size } else { plain };
+        READS.store(0, Relaxed);
+        for _ in 0..10_000 {
+            let key = [item(dice.below(50_000)), b"x".to_vec()].concat();
+            assert_eq!(store.get(&key)?, None);
+        }
+        let reads = READS.load(Relaxed);
+        println!("{boxes_per_key:>11}  {reads:>11}  {:>21}", size - plain);
+    }
+    Ok(())
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {

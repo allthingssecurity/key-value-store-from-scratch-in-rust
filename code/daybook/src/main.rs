@@ -2,6 +2,7 @@
 #![allow(dead_code)] // some parts are waiting for a later chapter
 
 mod dice;
+mod filter;
 mod line;
 mod list;
 mod log;
@@ -36,6 +37,7 @@ fn run(words: &[&str]) -> Result<()> {
         ["spoil", file, place] => {
             try_out::spoil(Path::new(file), number(place) as usize)
         }
+        ["missing", dir] => try_out::missing(Path::new(dir)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())

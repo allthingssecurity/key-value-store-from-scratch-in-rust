@@ -1,5 +1,6 @@
 //! A sorted file. It is written once, and never changed again.
-use crate::line::{Line, read_all, take, take_u32};
+use crate::filter::Filter;
+use crate::line::{Line, read_all, take_u32};
 use crate::sum::sum;
 use std::fs::File;
 use std::io::{BufWriter, Error, Result, Write};
@@ -26,6 +27,7 @@ pub struct Table {
     pub last: Vec<u8>,
     file: File,
     index: Vec<Place>,
+    filter: Filter,
 }
 
 pub fn path(dir: &Path, id: u64) -> PathBuf {
@@ -43,20 +45,24 @@ impl Table {
         let file = File::open(&path)?;
         let size = file.metadata()?.len();
         let bad = || damaged(&path);
-        // the foot: where the index begins, and the sum of the index
-        let mut foot = [0; 12];
-        let end = size.checked_sub(12).ok_or_else(bad)?;
+        // the foot: where the index begins, where the filter begins,
+        // and the sum of both
+        let mut foot = [0; 20];
+        let end = size.checked_sub(20).ok_or_else(bad)?;
         file.read_exact_at(&mut foot, end)?;
-        let mut rest = &foot[..];
-        let start = u64::from_le_bytes(
-            take(&mut rest, 8).ok_or_else(bad)?.try_into().unwrap(),
-        );
-        let len = end.checked_sub(start).ok_or_else(bad)?;
-        let mut bytes = vec![0; len as usize];
-        file.read_exact_at(&mut bytes, start)?;
-        if Some(sum(&bytes)) != take_u32(&mut rest) {
+        let number =
+            |i: usize| u64::from_le_bytes(foot[i..i + 8].try_into().unwrap());
+        let (start, middle) = (number(0), number(8));
+        if start > middle || middle > end {
             return Err(bad());
         }
+        let mut bytes = vec![0; (end - start) as usize];
+        file.read_exact_at(&mut bytes, start)?;
+        if Some(sum(&bytes)) != take_u32(&mut &foot[16..]) {
+            return Err(bad());
+        }
+        let filter = bytes.split_off((middle - start) as usize);
+        let filter = Filter::from_bytes(filter);
         // the index is a row of lines too: number = start, value = length
         let mut lines = read_all(&bytes).ok_or_else(bad)?.into_iter();
         let first = lines.next().ok_or_else(bad)?.key;
@@ -79,6 +85,7 @@ impl Table {
             last,
             file,
             index,
+            filter,
         })
     }
 
@@ -106,7 +113,7 @@ impl Table {
     /// The line about `key`, if this file has one.
     pub fn get(&self, key: &[u8]) -> Result<Option<Line>> {
         let i = self.block_for(key);
-        if i == self.index.len() {
+        if i == self.index.len() || !self.filter.perhaps(key) {
             return Ok(None);
         }
         Ok(self.block(i)?.into_iter().find(|line| line.key == key))
@@ -131,10 +138,17 @@ pub struct Writer {
     block_size: usize,
     index: Vec<u8>,
     last: Vec<u8>,
+    keys: Vec<Vec<u8>>,
+    boxes_per_key: usize,
 }
 
 impl Writer {
-    pub fn new(dir: &Path, id: u64, block_size: usize) -> Result<Writer> {
+    pub fn new(
+        dir: &Path,
+        id: u64,
+        block_size: usize,
+        boxes_per_key: usize,
+    ) -> Result<Writer> {
         Ok(Writer {
             dir: dir.to_path_buf(),
             id,
@@ -144,6 +158,8 @@ impl Writer {
             block_size,
             index: vec![],
             last: vec![],
+            keys: vec![],
+            boxes_per_key,
         })
     }
 
@@ -155,6 +171,7 @@ impl Writer {
         }
         line.write(&mut self.block);
         self.last.clone_from(&line.key);
+        self.keys.push(line.key.clone());
         if self.block.len() >= self.block_size {
             self.end_block()?;
         }
@@ -175,12 +192,20 @@ impl Writer {
         Ok(())
     }
 
-    /// The last block, the index and the foot. Then we wait for the disk.
+    /// The last block, the index, the filter and the foot.
     pub fn finish(mut self) -> Result<Table> {
         self.end_block()?;
-        self.file.write_all(&self.index)?;
+        let mut filter = Filter::new(self.keys.len(), self.boxes_per_key);
+        for key in &self.keys {
+            filter.tick(key);
+        }
+        let middle = self.size + self.index.len() as u64;
+        let mut end = self.index;
+        end.extend(filter.bytes());
+        self.file.write_all(&end)?;
         self.file.write_all(&self.size.to_le_bytes())?;
-        self.file.write_all(&sum(&self.index).to_le_bytes())?;
+        self.file.write_all(&middle.to_le_bytes())?;
+        self.file.write_all(&sum(&end).to_le_bytes())?;
         self.file.into_inner()?.sync_data()?;
         Table::open(&self.dir, self.id)
     }

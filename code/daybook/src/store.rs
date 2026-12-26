@@ -18,6 +18,8 @@ pub struct Options {
     pub power_off_at: Option<u32>,
     /// A block is closed when it has so many bytes.
     pub block_size: usize,
+    /// The size of the filter.
+    pub boxes_per_key: usize,
 }
 
 impl Default for Options {
@@ -27,6 +29,7 @@ impl Default for Options {
             page_size: 1 << 20,
             power_off_at: None,
             block_size: 4096,
+            boxes_per_key: 10,
         }
     }
 }
@@ -166,7 +169,7 @@ impl Store {
         let id = self.next;
         self.next += 2;
         self.step()?;
-        let mut writer = Writer::new(&self.dir, id, self.options.block_size)?;
+        let mut writer = self.writer(id)?;
         for line in self.page.lines() {
             writer.add(line)?;
         }
@@ -183,6 +186,11 @@ impl Store {
         fs::remove_file(old)?;
         self.page = Page::default();
         Ok(())
+    }
+
+    fn writer(&self, id: u64) -> Result<Writer> {
+        let o = &self.options;
+        Writer::new(&self.dir, id, o.block_size, o.boxes_per_key)
     }
 
     fn save_list(&self) -> Result<()> {
