@@ -385,6 +385,144 @@ fn number(bytes: &[u8]) -> u64 {
     crate::shop::text(bytes).parse().unwrap_or(0)
 }
 
+/// Chapter 10: compares every answer with a list kept in memory.
+pub fn same(dir: &Path, steps: u64, seed: u64) -> Result<()> {
+    let options = Options {
+        wait: false,
+        page_size: 5_000,
+        block_size: 256,
+        shelf_size: 20_000,
+        file_size: 5_000,
+        ..Options::default()
+    };
+    let mut store = Store::open(&empty(dir)?, options.clone())?;
+    let (mut dice, mut truth) = (Dice::new(seed), BTreeMap::new());
+    let mut old = vec![]; // old views, each with a copy of the truth
+    let mut done = [0; 6];
+    for i in 0..steps {
+        let key = item(dice.below(2_000));
+        let what = match dice.below(5000) {
+            0..2250 => {
+                let value = i.to_string().into_bytes();
+                store.put(&key, &value)?;
+                truth.insert(key, value);
+                0
+            }
+            2250..3000 => {
+                store.delete(&key)?;
+                truth.remove(&key);
+                1
+            }
+            3000..4900 => {
+                assert_eq!(store.get(&key)?.as_ref(), truth.get(&key));
+                2
+            }
+            4900..4975 => {
+                let ours = store.range(&key, u64::MAX).take(30);
+                let ours: Vec<_> = ours.collect::<Result<_>>()?;
+                let right = truth.range(key..).take(30);
+                assert!(ours.iter().map(|(k, v)| (k, v)).eq(right));
+                3
+            }
+            4975..4999 => {
+                if old.len() == 3 {
+                    let (view, copy): (u64, BTreeMap<_, _>) = old.remove(0);
+                    let ours: Vec<_> =
+                        store.range(b"", view).collect::<Result<_>>()?;
+                    assert!(ours.into_iter().eq(copy));
+                    store.close_view(view);
+                }
+                old.push((store.view(), truth.clone()));
+                4
+            }
+            _ => {
+                old.clear(); // views end when the shop is closed
+                drop(store);
+                store = Store::open(dir, options.clone())?;
+                5
+            }
+        };
+        done[what] += 1;
+    }
+    let [puts, gones, gets, ranges, views, opened] = done;
+    println!("{puts} puts, {gones} gones, {gets} gets, {ranges} ranges");
+    println!("{views} old views, opened again {opened} times");
+    println!("every answer was right");
+    Ok(())
+}
+
+/// Chapter 10: writes until somebody stops it, and says what is written.
+pub fn write_on(dir: &Path) -> Result<()> {
+    let mut store = Store::open(dir, small())?;
+    let mut n = store.get(b"count")?.map_or(0, |v| number(&v));
+    loop {
+        n += 1;
+        store.write(entry(n))?;
+        println!("{n}");
+    }
+}
+
+/// Entry `n`: two things that always change together, and the count.
+fn entry(n: u64) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+    let text = Some(n.to_string().into_bytes());
+    let value = if n.is_multiple_of(5) {
+        None
+    } else {
+        text.clone()
+    };
+    let left = format!("left{:03}", n % 300).into_bytes();
+    let right = format!("right{:03}", n % 300).into_bytes();
+    vec![
+        (left, value.clone()),
+        (right, value),
+        (b"count".into(), text),
+    ]
+}
+
+/// Chapter 10: starts `write_on` again and again, and kills it.
+pub fn kill(dir: &Path, rounds: u64) -> Result<()> {
+    use std::process::{Command, Stdio};
+    let (dir, mut dice) = (empty(dir)?, Dice::new(10));
+    let (mut lost, mut count) = (0, 0);
+    for _ in 0..rounds {
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg("write-on")
+            .arg(&dir)
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let wait =
+            std::time::Duration::from_micros(5_000 + dice.below(150_000));
+        let mut said = child.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut said, &mut text);
+            // the last line may have been cut off in the middle
+            let whole = text.rfind('\n').map_or("", |i| &text[..i]);
+            whole
+                .lines()
+                .last()
+                .and_then(|l| l.parse().ok())
+                .unwrap_or(0)
+        });
+        std::thread::sleep(wait);
+        child.kill()?;
+        child.wait()?;
+        let promised: u64 = reader.join().unwrap();
+        let store = Store::open(&dir, small())?;
+        count = store.get(b"count")?.map_or(0, |v| number(&v));
+        lost += u64::from(count < promised);
+        for slot in 0..300.min(count) {
+            let n = count - slot;
+            for (key, value) in entry(n).into_iter().take(2) {
+                assert_eq!(store.get(&key)?, value, "entry {n} of {count}");
+            }
+        }
+    }
+    println!("killed {rounds} times, {count} entries written");
+    println!("promised entries that were lost: {lost}");
+    Ok(())
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {
@@ -402,6 +540,13 @@ fn a_cut_log_opens() {
 fn power_off_at_every_step() {
     let dir = test_dir("interrupt");
     interrupt(&dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn same_as_a_list_in_memory() {
+    let dir = test_dir("same");
+    same(&dir, 20_000, 1).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
 

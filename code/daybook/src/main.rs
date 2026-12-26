@@ -1,5 +1,4 @@
 //! `daybook`: a small key-value store.
-#![allow(dead_code)] // some parts are waiting for a later chapter
 
 mod dice;
 mod filter;
@@ -43,6 +42,11 @@ fn run(words: &[&str]) -> Result<()> {
         ["candles", dir] => try_out::candles(Path::new(dir), false),
         ["candles", dir, "careless"] => try_out::candles(Path::new(dir), true),
         ["stocktaking", dir] => try_out::stocktaking(Path::new(dir)),
+        ["same", dir, steps, seed] => {
+            try_out::same(Path::new(dir), number(steps), number(seed))
+        }
+        ["write-on", dir] => try_out::write_on(Path::new(dir)),
+        ["kill", dir, rounds] => try_out::kill(Path::new(dir), number(rounds)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())
