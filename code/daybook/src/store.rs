@@ -3,7 +3,7 @@ use crate::line::Line;
 use crate::list::List;
 use crate::log::Log;
 use crate::page::Page;
-use crate::table::Table;
+use crate::table::{Table, Writer};
 use std::fs::{self, File};
 use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
@@ -16,6 +16,8 @@ pub struct Options {
     pub page_size: usize,
     /// For trying things out: the power goes off at this step.
     pub power_off_at: Option<u32>,
+    /// A block is closed when it has so many bytes.
+    pub block_size: usize,
 }
 
 impl Default for Options {
@@ -24,6 +26,7 @@ impl Default for Options {
             wait: true,
             page_size: 1 << 20,
             power_off_at: None,
+            block_size: 4096,
         }
     }
 }
@@ -163,7 +166,11 @@ impl Store {
         let id = self.next;
         self.next += 2;
         self.step()?;
-        let table = Table::write(&self.dir, id, self.page.lines())?;
+        let mut writer = Writer::new(&self.dir, id, self.options.block_size)?;
+        for line in self.page.lines() {
+            writer.add(line)?;
+        }
+        let table = writer.finish()?;
         self.count.files += table.size;
         self.step()?;
         let old = log_path(&self.dir, self.log_id);

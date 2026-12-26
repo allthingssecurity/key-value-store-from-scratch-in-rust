@@ -204,6 +204,13 @@ pub fn interrupt(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Chapter 5: changes one bit of a file.
+pub fn spoil(path: &Path, place: usize) -> Result<()> {
+    let mut bytes = fs::read(path)?;
+    bytes[place] ^= 1;
+    fs::write(path, bytes)
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {

@@ -33,6 +33,9 @@ fn run(words: &[&str]) -> Result<()> {
         ["fill", dir, lines] => try_out::fill(Path::new(dir), number(lines)),
         ["find", dir, key] => try_out::find(Path::new(dir), key),
         ["interrupt", dir] => try_out::interrupt(Path::new(dir)),
+        ["spoil", file, place] => {
+            try_out::spoil(Path::new(file), number(place) as usize)
+        }
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())
