@@ -3,11 +3,15 @@
 
 mod dice;
 mod line;
+mod log;
 mod page;
 mod shop;
+mod store;
+mod sum;
 mod try_out;
 
 use std::io::Result;
+use std::path::Path;
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -20,8 +24,10 @@ fn main() {
 
 fn run(words: &[&str]) -> Result<()> {
     match words {
-        ["shop"] => shop::open_shop(),
+        ["shop", dir] => shop::open_shop(Path::new(dir)),
         ["looks"] => try_out::looks(),
+        ["waits", dir] => try_out::waits(Path::new(dir)),
+        ["cuts", dir] => try_out::cuts(Path::new(dir)),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())

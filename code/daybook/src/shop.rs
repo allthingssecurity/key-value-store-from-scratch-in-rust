@@ -1,11 +1,12 @@
 //! Nell's counter: you type, and the store answers.
 use crate::line::Line;
 use crate::page::Page;
+use crate::store::{Options, Store};
 use std::io::{Result, Write, stdin, stdout};
+use std::path::Path;
 
-pub fn open_shop() -> Result<()> {
-    let mut page = Page::default();
-    let mut number = 0;
+pub fn open_shop(dir: &Path) -> Result<()> {
+    let mut store = Store::open(dir, Options::default())?;
     loop {
         print!("> ");
         stdout().flush()?;
@@ -17,27 +18,14 @@ pub fn open_shop() -> Result<()> {
         let words: Vec<&str> = typed.split_whitespace().collect();
         match words[..] {
             ["put", key, value] => {
-                number += 1;
-                let value = Some(value.into());
-                page.put(Line {
-                    number,
-                    key: key.into(),
-                    value,
-                });
+                store.put(key.as_bytes(), value.as_bytes())?
             }
-            ["gone", key] => {
-                number += 1;
-                page.put(Line {
-                    number,
-                    key: key.into(),
-                    value: None,
-                });
-            }
-            ["get", key] => match page.get(key.as_bytes()) {
-                Some(Line { value: Some(v), .. }) => println!("{}", text(&v)),
-                _ => println!("there is none"),
+            ["gone", key] => store.delete(key.as_bytes())?,
+            ["get", key] => match store.get(key.as_bytes()) {
+                Some(value) => println!("{}", text(&value)),
+                None => println!("there is none"),
             },
-            ["page"] => show_page(&page),
+            ["page"] => show_page(store.page()),
             _ => println!("put KEY VALUE, gone KEY, get KEY, page"),
         }
     }

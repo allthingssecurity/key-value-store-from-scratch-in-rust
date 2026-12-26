@@ -1,6 +1,10 @@
 //! Things to try out: one or two for each chapter.
 use crate::dice::Dice;
+use crate::store::{Options, Store};
+use std::fs;
 use std::io::Result;
+use std::path::Path;
+use std::time::Instant;
 
 pub fn item(i: u64) -> Vec<u8> {
     format!("item{i:06}").into_bytes()
@@ -32,4 +36,123 @@ pub fn looks() -> Result<()> {
         println!("{lines:>6}  {:>7}  {:>7}", a / asked, b / asked);
     }
     Ok(())
+}
+
+/// Chapter 3: what does it cost to wait for the disk?
+pub fn waits(dir: &Path) -> Result<()> {
+    for (together, wait) in [(1u64, true), (100, true), (1, false)] {
+        let options = Options { wait };
+        let mut store = Store::open(&empty(dir)?, options)?;
+        let (start, rounds) = (Instant::now(), if wait { 200 } else { 50_000 });
+        for r in 0..rounds {
+            let change = |i| (item(r * together + i), Some(b"1".to_vec()));
+            store.write((0..together).map(change).collect())?;
+        }
+        let speed = (rounds * together) as f64 / start.elapsed().as_secs_f64();
+        let how = if wait { "waiting" } else { "not waiting" };
+        println!("{how}, {together:>3} at a time: {speed:>7.0} lines a second");
+    }
+    Ok(())
+}
+
+/// Chapter 3: cuts the log at every place, and opens the shop each time.
+pub fn cuts(dir: &Path) -> Result<()> {
+    let dir = empty(dir)?;
+    let options = Options { wait: false };
+    let mut store = Store::open(&dir, options.clone())?;
+    for i in 1..=5 {
+        // two lines that belong together
+        let n = i.to_string().into_bytes();
+        let change = |key: &str| (key.into(), Some(n.clone()));
+        store.write(vec![change("apples"), change("cash")])?;
+    }
+    drop(store);
+    let path = dir.join("000001.log");
+    let log = fs::read(&path)?;
+    let mut seen = [0; 6];
+    for len in 0..=log.len() {
+        fs::write(&path, &log[..len])?;
+        let store = Store::open(&dir, options.clone())?;
+        let get = |key: &str| store.get(key.as_bytes());
+        assert_eq!(get("apples"), get("cash"), "half of an entry");
+        let n = get("apples").map_or(0, |v| (v[0] - b'0') as usize);
+        seen[n] += 1;
+    }
+    println!(
+        "the log has {} bytes; opened {} times",
+        log.len(),
+        log.len() + 1
+    );
+    for (n, times) in seen.iter().enumerate() {
+        println!("{times:>4} times with {n} of 5 entries");
+    }
+    Ok(())
+}
+
+/// An empty folder. For safety it only empties what this program made.
+fn empty(dir: &Path) -> Result<std::path::PathBuf> {
+    if dir.exists() {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            let end = path.extension().and_then(|e| e.to_str());
+            let list = path.file_name().is_some_and(|n| n == "LIST");
+            if list || matches!(end, Some("log" | "sorted" | "new")) {
+                fs::remove_file(path)?;
+            }
+        }
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// A folder of its own for each test.
+#[cfg(test)]
+fn test_dir(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("daybook-{}-{name}", std::process::id()))
+}
+
+#[test]
+fn a_cut_log_opens() {
+    let dir = test_dir("cuts");
+    cuts(&dir).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A few entries with one thing, and the bytes of their log.
+#[cfg(test)]
+fn five_entries(dir: &Path) -> (std::path::PathBuf, Vec<u8>) {
+    let mut store = Store::open(dir, Options::default()).unwrap();
+    for i in 1..=5 {
+        store.put(b"apples", i.to_string().as_bytes()).unwrap();
+    }
+    let path = dir.join("000001.log");
+    let log = fs::read(&path).unwrap();
+    (path, log)
+}
+
+#[test]
+fn after_a_cut_we_can_go_on_writing() {
+    let dir = test_dir("go-on");
+    let (path, log) = five_entries(&dir);
+    fs::write(&path, &log[..log.len() - 3]).unwrap();
+    let mut store = Store::open(&dir, Options::default()).unwrap();
+    store.put(b"bread", b"12").unwrap();
+    drop(store);
+    let store = Store::open(&dir, Options::default()).unwrap();
+    assert!(store.page().lines().any(|line| line.key == b"bread"));
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_spoiled_entry_is_not_believed() {
+    let dir = test_dir("spoiled");
+    let (path, mut log) = five_entries(&dir);
+    let end = log.len() - 1; // the value of the last entry
+    log[end] ^= 2;
+    fs::write(&path, &log).unwrap();
+    let store = Store::open(&dir, Options::default()).unwrap();
+    let line = store.page().lines().next().unwrap();
+    assert_eq!(line.value.as_deref(), Some(&b"4"[..]));
+    drop(store);
+    fs::remove_dir_all(dir).unwrap();
 }
