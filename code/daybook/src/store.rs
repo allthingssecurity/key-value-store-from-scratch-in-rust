@@ -28,6 +28,8 @@ pub struct Options {
     pub shelf_size: u64,
     /// Merged files are cut at this size.
     pub file_size: u64,
+    /// For trying things out: throw away every "gone" at once.
+    pub careless: bool,
 }
 
 impl Default for Options {
@@ -41,6 +43,7 @@ impl Default for Options {
             top_files: 4,
             shelf_size: 4 << 20,
             file_size: 1 << 20,
+            careless: false,
         }
     }
 }
@@ -267,7 +270,7 @@ impl Store {
             .cloned()
             .partition(|f| f.last >= first && f.first <= last);
 
-        let new = self.merged(&upper, &lower)?;
+        let new = self.merged(n, &upper, &lower)?;
         self.step()?;
         let gone = |f: &Rc<Table>| upper.iter().any(|u| u.id == f.id);
         self.shelves[n].retain(|f| !gone(f));
@@ -285,6 +288,7 @@ impl Store {
     /// Writes the new files. The old ones are still there.
     fn merged(
         &mut self,
+        n: usize,
         upper: &[Rc<Table>],
         lower: &[Rc<Table>],
     ) -> Result<Vec<Rc<Table>>> {
@@ -299,6 +303,9 @@ impl Store {
                 continue; // we have had a newer line about this
             }
             above = Some(line.clone());
+            if line.value.is_none() && self.may_go(n + 1, &line) {
+                continue;
+            }
             // a full file is closed, but never between two lines about
             // the same thing
             let full = |w: &mut Writer| w.size >= self.options.file_size;
@@ -317,6 +324,14 @@ impl Store {
         }
         self.count.merged += new.iter().map(|f| f.size).sum::<u64>();
         Ok(new)
+    }
+
+    /// May this "gone" be thrown away, when it arrives on shelf `n`?
+    /// Only if no shelf below can have something older about the key.
+    fn may_go(&self, n: usize, line: &Line) -> bool {
+        let below = self.shelves[n + 1..].iter().flatten();
+        let mut below = below.filter(|f| f.first <= line.key);
+        self.options.careless || !below.any(|f| line.key <= f.last)
     }
 }
 

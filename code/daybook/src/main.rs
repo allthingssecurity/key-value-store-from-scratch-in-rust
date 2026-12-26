@@ -40,6 +40,8 @@ fn run(words: &[&str]) -> Result<()> {
         }
         ["missing", dir] => try_out::missing(Path::new(dir)),
         ["ways", dir] => try_out::ways(Path::new(dir)),
+        ["candles", dir] => try_out::candles(Path::new(dir), false),
+        ["candles", dir, "careless"] => try_out::candles(Path::new(dir), true),
         _ => {
             println!("daybook {}", env!("CARGO_PKG_VERSION"));
             Ok(())

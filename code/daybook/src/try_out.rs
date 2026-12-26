@@ -295,6 +295,42 @@ pub fn ways(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Chapter 8: the candles are sold out. Do they stay away?
+pub fn candles(dir: &Path, careless: bool) -> Result<()> {
+    let options = Options {
+        careless,
+        ..small()
+    };
+    let mut store = Store::open(&empty(dir)?, options)?;
+    let mut dice = Dice::new(8);
+    let mut busy = |store: &mut Store, lines| -> Result<()> {
+        for i in 0..lines {
+            store.put(&item(dice.below(2_000)), &value(i))?;
+        }
+        Ok(())
+    };
+    let ask = |store: &Store, when: &str| -> Result<()> {
+        let there = store.get(b"item001000-candles")?.is_some();
+        let word = if there {
+            "there are candles"
+        } else {
+            "no candles"
+        };
+        println!("{when}: {word}");
+        Ok(())
+    };
+    store.put(b"item001000-candles", b"7")?;
+    busy(&mut store, 3_000)?;
+    ask(&store, "after 3,000 more lines")?;
+    store.delete(b"item001000-candles")?;
+    ask(&store, "right after the last one was sold")?;
+    for _ in 0..4 {
+        busy(&mut store, 50)?;
+        ask(&store, "after 50 more lines")?;
+    }
+    Ok(())
+}
+
 /// A folder of its own for each test.
 #[cfg(test)]
 fn test_dir(name: &str) -> std::path::PathBuf {
