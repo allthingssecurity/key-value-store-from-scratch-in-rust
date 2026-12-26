@@ -1,0 +1,137 @@
+
+# get the code
+$ git clone ADDRESS key-value-store-from-scratch-in-rust
+Cloning into 'key-value-store-from-scratch-in-rust'...
+done.
+
+# chapter 1
+$ git checkout ch01
+Note: switching to 'ch01'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+HEAD is now at 71ceb5e Chapter 1: Write it at the end
+
+# first build, which also fetches the pinned Rust
+$ cargo run
+info: syncing channel updates for 1.100.1-aarch64-apple-darwin
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 5 components
+warn: the missing active toolchain `1.100.1-aarch64-apple-darwin` has been auto-installed
+warn: this might cause rustup commands to take longer time to finish than expected
+info: you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`
+   Compiling daybook v0.1.0 (~/code/key-value-store-from-scratch-in-rust/code/daybook)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1.66s
+     Running `target/debug/daybook`
+daybook 0.1.0
+
+# again, with nothing to do
+$ cargo run
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.00s
+     Running `target/debug/daybook`
+daybook 0.1.0
+
+# an edit in the way
+$ git checkout ch02
+error: Your local changes to the following files would be overwritten by checkout:
+	code/daybook/src/main.rs
+Please commit your changes or stash them before you switch branches.
+Aborting
+[exit status 1]
+
+# keep the edit on a branch of your own
+$ git config --global user.name Your Name
+$ git config --global user.email you@example.com
+$ git switch -c my-ch01
+Switched to a new branch 'my-ch01'
+$ git commit -am My changes
+[my-ch01 fbb13ff] My changes
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git checkout ch02
+Note: switching to 'ch02'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+HEAD is now at 9b4e310 Chapter 2: The sorted page
+$ cargo run
+   Compiling daybook v0.1.0 (~/code/key-value-store-from-scratch-in-rust/code/daybook)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.31s
+     Running `target/debug/daybook`
+daybook 0.1.0
+$ git checkout my-ch01
+Previous HEAD position was 9b4e310 Chapter 2: The sorted page
+Switched to branch 'my-ch01'
+$ cargo run
+   Compiling daybook v0.1.0 (~/code/key-value-store-from-scratch-in-rust/code/daybook)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.14s
+     Running `target/debug/daybook`
+my daybook 0.1.0
+
+# or throw it away
+$ git restore .
+$ git status --short
+
+# a chapter name that does not exist
+$ git checkout ch1
+error: pathspec 'ch1' did not match any file(s) known to git
+[exit status 1]
+
+# the wrong folder
+$ cargo run
+error: could not find `Cargo.toml` in `~` or any parent directory
+[exit status 101]
+$ git checkout ch01
+fatal: not a git repository (or any of the parent directories): .git
+[exit status 128]
+
+# no network, or a wrong address
+$ git clone https://no-such-host.invalid/x.git
+Cloning into 'x'...
+fatal: unable to access 'https://no-such-host.invalid/x.git/': Could not resolve host: no-such-host.invalid
+[exit status 128]
+
+# no build tools
+$ env DEVELOPER_DIR=/nowhere cargo run
+   Compiling daybook v0.1.0 (~/code/key-value-store-from-scratch-in-rust/code/daybook)
+warning: failed running `"xcrun" "--sdk" "macosx" "--show-sdk-path"` to find MacOSX.sdk
+  |
+  = note: xcrun: error: missing DEVELOPER_DIR path: /nowhere
+  = note: the SDK is needed by the linker to know where to find symbols in system libraries and for embedding the SDK version in the final object file
+  = note: found active developer directory at "/nowhere"
+
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "~/code/key-value-store-from-scratch-in-rust/code/target/debug/build/daybook/2eb3a14135769523/out/rustca2dGW8/symbols.o" "<4 object files omitted>" "<sysroot>/lib/rustlib/aarch64-apple-darwin/lib/{libstd-*,libpanic_unwind-*,libobject-*,libmemchr-*,libaddr2line-*,libgimli-*,libcfg_if-*,librustc_demangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libminiz_oxide-*,libadler2-*,libunwind-*,liblibc-*,librustc_std_workspace_core-*,liballoc-*,libcore-*,libcompiler_builtins-*}.rlib" "-lSystem" "-lc" "-lm" "-arch" "arm64" "-mmacosx-version-min=11.0.0" "-o" "~/code/key-value-store-from-scratch-in-rust/code/target/debug/build/daybook/2eb3a14135769523/out/daybook" "-Wl,-dead_strip" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: xcrun: error: missing DEVELOPER_DIR path: /nowhere
+
+
+warning: `daybook` (bin "daybook") generated 1 warning
+error: could not compile `daybook` (bin "daybook") due to 1 previous error; 1 warning emitted
+[exit status 101]

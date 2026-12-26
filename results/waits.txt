@@ -1,0 +1,10 @@
+daybook at ch03: waits
+waiting,   1 at a time:     273 lines a second
+waiting, 100 at a time:   26599 lines a second
+not waiting,   1 at a time:  240664 lines a second
+waiting,   1 at a time:     290 lines a second
+waiting, 100 at a time:   26780 lines a second
+not waiting,   1 at a time:  231217 lines a second
+waiting,   1 at a time:     275 lines a second
+waiting, 100 at a time:   25717 lines a second
+not waiting,   1 at a time:  236374 lines a second

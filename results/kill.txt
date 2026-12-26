@@ -1,0 +1,3 @@
+daybook at ch10: kill DIR 100
+killed 100 times, 3776 entries written
+promised entries that were lost: 0

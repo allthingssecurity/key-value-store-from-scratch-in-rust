@@ -1,0 +1,6 @@
+target/
+.DS_Store
+__pycache__/
+code/nell*/
+code/try*/
+code/days*/

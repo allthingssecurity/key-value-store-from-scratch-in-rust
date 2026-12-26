@@ -1,0 +1,26 @@
+Apache Cassandra 5.0.9, Java 17, one node on 127.0.0.1, macOS, 2026-12-26. Keyspace shop, table stock (item text PRIMARY KEY, left int), no compression.
+INSERT apples 40, bread 12, candles 7; nodetool flush; INSERT apples 38; DELETE candles; nodetool flush.
+
+files after the two flushes (bytes, name):
+8 nb-1-big-CRC.db
+92 nb-1-big-Data.db
+10 nb-1-big-Digest.crc32
+16 nb-1-big-Filter.db
+30 nb-1-big-Index.db
+4801 nb-1-big-Statistics.db
+61 nb-1-big-Summary.db
+80 nb-1-big-TOC.txt
+8 nb-2-big-CRC.db
+52 nb-2-big-Data.db
+9 nb-2-big-Digest.crc32
+16 nb-2-big-Filter.db
+21 nb-2-big-Index.db
+4817 nb-2-big-Statistics.db
+63 nb-2-big-Summary.db
+80 nb-2-big-TOC.txt
+
+sstabledump, order of the keys in nb-1: apples, candles, bread
+after nodetool compact, one file nb-3-big-Data.db: apples 38; candles deletion_info marked_deleted 2026-12-26T06:48:31.286105Z; bread 12
+SELECT: apples 38, bread 12
+DESCRIBE TABLE: SizeTieredCompactionStrategy min_threshold 4; bloom_filter_fp_chance 0.01; gc_grace_seconds 864000
+cassandra.yaml: commitlog_sync periodic, commitlog_sync_period 10000ms

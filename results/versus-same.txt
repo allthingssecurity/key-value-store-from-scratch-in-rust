@@ -1,0 +1,4 @@
+versus same, 100,000 steps each, RocksDB 11.14.0
+seed 1: 45012 puts, 14857 gones, 38091 gets, 1924 ranges, opened again 116 times; every answer the same
+seed 2: 44914 puts, 15290 gones, 37825 gets, 1875 ranges, opened again 96 times; every answer the same
+seed 3: 44907 puts, 15137 gones, 37903 gets, 1958 ranges, opened again 95 times; every answer the same

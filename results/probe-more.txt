@@ -1,0 +1,5 @@
+old views: 270000 questions, all as at their moment; L1: 4 files 0.1 MB, L2: 24 files 0.7 MB
+filter bits a key 0: 29187 questions for missing keys a second, 3.538 blocks a question; L0: 2 files 8.5 MB, L1: 5 files 9.4 MB, L2: 21 files 40.3 MB
+filter bits a key 10: 1343635 questions for missing keys a second, 0.027 blocks a question; L0: 2 files 8.5 MB, L1: 5 files 9.5 MB, L2: 21 files 40.7 MB
+1 writes for each wait: 274 writes a second
+100 writes for each wait: 26690 writes a second

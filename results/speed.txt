@@ -1,0 +1,48 @@
+run 1
+daybook
+  write                      84963 a second
+  read what is there         89260 a second
+  read what is not         1265392 a second
+  read all in order        2721244 a second
+  250000 found, 631792 things, written 6.6 times
+RocksDB
+  write                     167028 a second
+  read what is there        397498 a second
+  read what is not         1539642 a second
+  read all in order        5275025 a second
+  250000 found, 631792 things, written 4.4 times
+run 2
+daybook
+  write                      84662 a second
+  read what is there         96512 a second
+  read what is not         1295930 a second
+  read all in order        2676869 a second
+  250000 found, 631792 things, written 6.6 times
+RocksDB
+  write                     172113 a second
+  read what is there        426729 a second
+  read what is not         1646580 a second
+  read all in order        5381682 a second
+  250000 found, 631792 things, written 4.4 times
+run 3
+daybook
+  write                      83299 a second
+  read what is there         95036 a second
+  read what is not         1286630 a second
+  read all in order        2635125 a second
+  250000 found, 631792 things, written 6.6 times
+RocksDB
+  write                     170128 a second
+  read what is there        394757 a second
+  read what is not         1548102 a second
+  read all in order        5102996 a second
+  250000 found, 631792 things, written 4.4 times
+waiting for the disk after each line
+  daybook                      255 a second
+  RocksDB                      259 a second
+waiting for the disk after each line
+  daybook                      262 a second
+  RocksDB                      272 a second
+waiting for the disk after each line
+  daybook                      282 a second
+  RocksDB                      280 a second
